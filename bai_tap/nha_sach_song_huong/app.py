@@ -8,14 +8,12 @@ from models import db, Book, ArchivedBook, Category, Order, OrderItem, OrderHist
 from forms import CheckoutForm, BookForm, CategoryForm
 from werkzeug.utils import secure_filename
 
-# Khoi tao ung dung va cac cau hinh chung.
 app = Flask(__name__)
 app.config['SECRET_KEY'] = 'your_secret_key'
 app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///songhuong.db'
 app.config['UPLOAD_FOLDER'] = 'static/uploads'
 CSRFProtect(app)
 
-# Ket noi SQLAlchemy voi ung dung Flask.
 db.init_app(app)
 
 def get_active_book_or_404(book_id):
@@ -25,7 +23,6 @@ def get_active_book_or_404(book_id):
         ~Book.id.in_(db.session.query(ArchivedBook.book_id))
     ).first_or_404()
 
-# Du lieu toan cuc cho template: tong so san pham dang co trong gio.
 @app.context_processor
 def inject_cart_count():
     cart = session.get('cart', {})
@@ -344,17 +341,21 @@ def admin_book_form(id=None):
     book = Book.query.get_or_404(id) if id else None
     form = BookForm(original_id=id, obj=book)
     form.category_id.choices = [(c.id, c.name) for c in Category.query.all()]
+    if book and request.method == 'GET':
+        form.publish_year.data = book.year
 
     if form.validate_on_submit():
         if not book:
             book = Book()
             db.session.add(book)
             
+        current_image = book.image
         form.populate_obj(book)
+        book.image = current_image
+        book.year = form.publish_year.data
 
-        # Luu anh moi voi ten duy nhat va dong thoi xoa anh cu neu co.
-        if form.image.data:
-            img = form.image.data
+        img = request.files.get(form.image.name)
+        if img and img.filename:
             filename = f"{uuid.uuid4().hex}_{secure_filename(img.filename)}"
             filepath = os.path.join(app.root_path, 'static/uploads', filename)
             img.save(filepath)
@@ -418,7 +419,7 @@ def admin_delete_category(id):
     """Xoa danh muc neu khong con sach thuoc danh muc nay."""
     category = Category.query.get_or_404(id)
     if category.books:
-        flash(f'Không thể xoá "{category.name}": còn {len(category.books)} sách.', 'danger')
+        flash(f'Không thể xoá {category.name}: còn {len(category.books)} sách.', 'danger')
     else:
         db.session.delete(category)
         db.session.commit()

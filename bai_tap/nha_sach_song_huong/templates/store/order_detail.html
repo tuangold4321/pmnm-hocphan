@@ -1,0 +1,86 @@
+{% extends 'layout.html' %}
+{% block content %}
+
+<div class="d-flex align-items-center gap-3 mb-4">
+    <div class="rounded-circle bg-success bg-opacity-10 text-success p-3">
+        <i class="fas fa-check fa-lg"></i>
+    </div>
+    <div>
+        <h3 class="fw-bold mb-1">Đặt hàng thành công</h3>
+        <p class="text-muted mb-0">
+            Đơn hàng #{{ order.id }} · {{ order.created_at.strftime('%d/%m/%Y %H:%M') }}
+        </p>
+    </div>
+</div>
+
+<div class="alert alert-success" role="status">
+    Cảm ơn bạn đã đặt hàng. Đơn hàng hiện đang ở trạng thái
+    <strong>{{ order.status }}</strong>.
+</div>
+
+<div class="row g-4">
+    <div class="col-md-7">
+        <h5 class="fw-bold mb-3">Sản phẩm đã đặt</h5>
+        <div class="table-responsive">
+            <table class="table align-middle">
+                <thead class="text-muted">
+                    <tr>
+                        <th>Sách</th>
+                        <th class="text-end">Đơn giá</th>
+                        <th class="text-center">Số lượng</th>
+                        <th class="text-end">Thành tiền</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in order.items %}
+                    <tr>
+                        <td>{{ item.book.title }}</td>
+                        <td class="text-end">{{ "{:,.0f}".format(item.unit_price).replace(',', '.') }} đ</td>
+                        <td class="text-center">{{ item.quantity }}</td>
+                        <td class="text-end">{{ "{:,.0f}".format(item.unit_price * item.quantity).replace(',', '.') }} đ</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <td colspan="3" class="text-end text-muted">Phí giao hàng</td>
+                        <td class="text-end">
+                            {{ "Miễn phí" if order.shipping_fee == 0 else "{:,.0f}".format(order.shipping_fee).replace(',', '.') ~ " đ" }}
+                        </td>
+                    </tr>
+                    <tr class="fw-bold">
+                        <td colspan="3" class="text-end">Tổng thanh toán</td>
+                        <td class="text-end text-orange">{{ "{:,.0f}".format(order.total_amount).replace(',', '.') }} đ</td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    </div>
+
+    <div class="col-md-5">
+        <div class="card border-0 bg-light">
+            <div class="card-body">
+                <h5 class="fw-bold mb-3">Thông tin nhận hàng</h5>
+                <p class="mb-2"><strong>{{ order.customer_name }}</strong></p>
+                <p class="mb-2">{{ order.phone }}</p>
+                {% if order.email %}
+                    <p class="mb-2">{{ order.email }}</p>
+                {% endif %}
+                <p class="mb-3">{{ order.address }}</p>
+                <p class="mb-2">
+                    Thanh toán:
+                    {{ 'Chuyển khoản' if order.payment_method == 'transfer' else 'Tiền mặt khi nhận hàng' }}
+                </p>
+                {% if order.note %}
+                    <p class="text-muted mb-0">Ghi chú: {{ order.note }}</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="mt-4">
+    <a href="{{ url_for('books') }}" class="btn btn-primary">Tiếp tục mua sắm</a>
+</div>
+
+{% endblock %}
