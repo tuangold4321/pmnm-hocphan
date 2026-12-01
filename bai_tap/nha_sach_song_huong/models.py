@@ -20,6 +20,12 @@ class Book(db.Model):
     image = db.Column(db.String(200))
     order_items = db.relationship('OrderItem', backref='book', lazy=True)
 
+class ArchivedBook(db.Model):
+    __tablename__ = 'archived_book'
+
+    book_id = db.Column(db.Integer, db.ForeignKey('book.id'), primary_key=True)
+    archived_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
 class Order(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     customer_name = db.Column(db.String(100), nullable=False)

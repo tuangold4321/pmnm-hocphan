@@ -68,10 +68,9 @@
                 <td class="text-end">
                     <a href="{{ url_for('admin_book_form', id=book.id) }}" class="text-primary text-decoration-none me-3">Sửa</a>
                     
-                    {% set in_order = book.id in books_in_orders %}
                     <form action="{{ url_for('admin_delete_book', id=book.id) }}" method="POST" class="d-inline" onsubmit="return confirm('Bạn có chắc xoá sách này?');">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-                        <button type="submit" class="btn btn-link p-0 text-decoration-none {% if in_order %}text-secondary opacity-50{% else %}text-danger{% endif %}" {% if in_order %}disabled title="Đã có trong đơn hàng"{% endif %}>
+                        <button type="submit" class="btn btn-link p-0 text-decoration-none {% if book.stock != 0 %}text-secondary opacity-50{% else %}text-danger{% endif %}" {% if book.stock != 0 %}disabled title="Chỉ có thể xoá khi tồn kho bằng 0"{% endif %}>
                             Xoá
                         </button>
                     </form>

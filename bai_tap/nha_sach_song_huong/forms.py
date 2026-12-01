@@ -1,7 +1,7 @@
 from flask_wtf import FlaskForm
 from flask_wtf.file import FileField, FileAllowed, FileSize
 from wtforms import StringField, IntegerField, TextAreaField, SelectField, FloatField, SubmitField, RadioField
-from wtforms.validators import DataRequired, Email, NumberRange, Optional, Regexp, ValidationError
+from wtforms.validators import DataRequired, Email, InputRequired, NumberRange, Optional, Regexp, ValidationError
 from datetime import datetime
 from sqlalchemy import func
 from models import Book
@@ -45,8 +45,8 @@ class BookForm(FlaskForm):
         NumberRange(min=1000, message='Giá phải từ 1.000đ trở lên')
     ])
     stock = IntegerField('Tồn kho *', validators=[
-        DataRequired(), 
-        NumberRange(min=0, message='Tồn kho không âm.')
+        InputRequired(), 
+        NumberRange(min=0, message='Tồn kho không âm')
     ])
     description = TextAreaField('Mô tả')
     image = FileField('Ảnh bìa', validators=[

@@ -39,7 +39,9 @@
                 <!-- Giá và Tồn kho -->
                 <div class="d-flex justify-content-between align-items-center mb-3">
                     <span class="fw-bold text-orange">{{ "{:,.0f}".format(book.price).replace(',', '.') }} đ</span>
-                    <span class="text-muted small">Còn {{ book.stock }}</span>
+                    <span class="{% if book.stock > 0 %}text-muted{% else %}text-danger{% endif %} small">
+                        Còn {{ book.stock }}
+                    </span>
                 </div>
                 
                 <div class="mt-auto">

@@ -4,7 +4,7 @@ from flask import Flask, render_template, request, session, redirect, url_for, f
 from flask_wtf.csrf import CSRFProtect
 from sqlalchemy import func
 from datetime import datetime, timedelta
-from models import db, Book, Category, Order, OrderItem, OrderHistory
+from models import db, Book, ArchivedBook, Category, Order, OrderItem, OrderHistory
 from forms import CheckoutForm, BookForm, CategoryForm
 from werkzeug.utils import secure_filename
 
@@ -17,6 +17,13 @@ CSRFProtect(app)
 
 # Ket noi SQLAlchemy voi ung dung Flask.
 db.init_app(app)
+
+def get_active_book_or_404(book_id):
+    """Lay sach chua bi an khoi cua hang, hoac tra ve loi 404."""
+    return Book.query.filter(
+        Book.id == book_id,
+        ~Book.id.in_(db.session.query(ArchivedBook.book_id))
+    ).first_or_404()
 
 # Du lieu toan cuc cho template: tong so san pham dang co trong gio.
 @app.context_processor
@@ -37,7 +44,9 @@ def books():
     category_id = request.args.get('category_id', type=int)
 
     # Hien sach moi nhat len truoc va ap dung cac bo loc neu co.
-    query = Book.query.order_by(Book.id.desc())
+    query = Book.query.filter(
+        ~Book.id.in_(db.session.query(ArchivedBook.book_id))
+    ).order_by(Book.id.desc())
     if q:
         query = query.filter((Book.title.ilike(f'%{q}%')) | (Book.author.ilike(f'%{q}%')))
     if category_id is not None:
@@ -53,7 +62,7 @@ def books():
 @app.route('/book/<int:id>')
 def book_detail(id):
     """Hien thong tin chi tiet mot quyen sach."""
-    book = Book.query.get_or_404(id)
+    book = get_active_book_or_404(id)
     cart = session.get('cart', {})
     in_cart = cart.get(str(id), 0)
 
@@ -65,7 +74,7 @@ def book_detail(id):
 @app.route('/cart/add/<int:book_id>', methods=['POST'])
 def add_to_cart(book_id):
     """Them mot sach vao gio va kiem tra so luong ton kho."""
-    book = Book.query.get_or_404(book_id)
+    book = get_active_book_or_404(book_id)
     try:
         quantity = int(request.form.get('quantity', 1))
     except ValueError:
@@ -256,7 +265,8 @@ def customer_order_detail(id):
 @app.route('/admin')
 def admin_dashboard():
     """Tong hop chi so va bieu do doanh thu cho trang quan tri."""
-    total_books = db.session.query(func.count(Book.id)).scalar()
+    active_book_ids = db.session.query(ArchivedBook.book_id)
+    total_books = db.session.query(func.count(Book.id)).filter(~Book.id.in_(active_book_ids)).scalar()
     pending_orders = db.session.query(func.count(Order.id)).filter(Order.status == 'Chờ xác nhận').scalar()
     
     current_month = datetime.now().month
@@ -264,7 +274,10 @@ def admin_dashboard():
         .filter(Order.status == 'Hoàn tất', func.extract('month', Order.created_at) == current_month).scalar() or 0
         
     # Canh bao cac sach sap het hang hoac da het.
-    low_stock = Book.query.filter(Book.stock <= 5).all()
+    low_stock = Book.query.filter(
+        Book.stock <= 5,
+        ~Book.id.in_(active_book_ids)
+    ).all()
     recent_orders = Order.query.order_by(Order.created_at.desc()).limit(5).all()
     today = datetime.now().date()
     chart_labels = []
@@ -298,7 +311,9 @@ def admin_books():
     category_id = request.args.get('category', type=int)
     stock_status = request.args.get('stock', '')
 
-    query = Book.query
+    query = Book.query.filter(
+        ~Book.id.in_(db.session.query(ArchivedBook.book_id))
+    )
 
     if search:
         query = query.filter(db.or_(
@@ -320,11 +335,7 @@ def admin_books():
     
     categories = Category.query.all()
     
-    # Dung de khoa/vo hieu thao tac xoa sach da tung co trong don hang.
-    books_in_orders = [item.book_id for item in OrderItem.query.with_entities(OrderItem.book_id).distinct()]
-
-    return render_template('admin/books.html', pagination=pagination, categories=categories, 
-                           books_in_orders=books_in_orders)
+    return render_template('admin/books.html', pagination=pagination, categories=categories)
 
 @app.route('/admin/books/new', methods=['GET', 'POST'])
 @app.route('/admin/books/<int:id>/edit', methods=['GET', 'POST'])
@@ -362,21 +373,17 @@ def admin_book_form(id=None):
 
 @app.route('/admin/books/<int:id>/delete', methods=['POST'])
 def admin_delete_book(id):
-    """Xoa sach neu sach chua tung xuat hien trong don hang."""
+    """An sach khoi cua hang khi sach da het ton kho."""
     book = Book.query.get_or_404(id)
     
-    if OrderItem.query.filter_by(book_id=id).first():
-        flash(f'Lỗi: Không thể xoá "{book.title}" vì đã có trong đơn hàng.', 'danger')
+    if book.stock != 0:
+        flash('Chỉ có thể xoá sách khi tồn kho bằng 0.', 'danger')
         return redirect(url_for('admin_books'))
-        
-    if book.image:
-        old_path = os.path.join(app.root_path, 'static/uploads', book.image)
-        if os.path.exists(old_path):
-            os.remove(old_path)
-            
-    db.session.delete(book)
+
+    if not ArchivedBook.query.get(id):
+        db.session.add(ArchivedBook(book_id=id))
     db.session.commit()
-    flash(f'Đã xoá sách "{book.title}".', 'success')
+    flash(f'Đã ẩn sách "{book.title}" khỏi cửa hàng.', 'success')
     return redirect(url_for('admin_books'))
 
 @app.route('/admin/categories', methods=['GET', 'POST'])

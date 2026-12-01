@@ -31,7 +31,10 @@
         
         <p class="text-muted mb-2">Danh mục: {{ book.category.name }}</p>
         <p class="mb-4">
-            <span class="text-success"><i class="fas fa-circle" style="font-size: 8px; vertical-align: middle;"></i> Còn {{ book.stock }} cuốn</span>
+            <span class="{% if book.stock > 0 %}text-success{% else %}text-danger{% endif %}">
+                <i class="fas fa-circle" style="font-size: 8px; vertical-align: middle;"></i>
+                Còn {{ book.stock }}
+            </span>
         </p>
 
         <!-- Thanh phân cách giả lập mô tả ngắn (như trong mockup) -->
