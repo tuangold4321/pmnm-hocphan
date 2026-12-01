@@ -8,14 +8,17 @@ from models import db, Book, Category, Order, OrderItem, OrderHistory
 from forms import CheckoutForm, BookForm, CategoryForm
 from werkzeug.utils import secure_filename
 
+# Khoi tao ung dung va cac cau hinh chung.
 app = Flask(__name__)
 app.config['SECRET_KEY'] = 'your_secret_key'
 app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///songhuong.db'
 app.config['UPLOAD_FOLDER'] = 'static/uploads'
 CSRFProtect(app)
 
+# Ket noi SQLAlchemy voi ung dung Flask.
 db.init_app(app)
 
+# Du lieu toan cuc cho template: tong so san pham dang co trong gio.
 @app.context_processor
 def inject_cart_count():
     cart = session.get('cart', {})
@@ -24,13 +27,16 @@ def inject_cart_count():
 
 @app.route('/')
 def index():
+    """Chuyen trang chu sang danh sach sach."""
     return redirect(url_for('books'))
 
 @app.route('/books')
 def books():
+    """Tim kiem sach theo tu khoa va/hoac danh muc."""
     q = request.args.get('q', '').strip()
     category_id = request.args.get('category_id', type=int)
 
+    # Hien sach moi nhat len truoc va ap dung cac bo loc neu co.
     query = Book.query.order_by(Book.id.desc())
     if q:
         query = query.filter((Book.title.ilike(f'%{q}%')) | (Book.author.ilike(f'%{q}%')))
@@ -46,16 +52,19 @@ def books():
 
 @app.route('/book/<int:id>')
 def book_detail(id):
+    """Hien thong tin chi tiet mot quyen sach."""
     book = Book.query.get_or_404(id)
     cart = session.get('cart', {})
     in_cart = cart.get(str(id), 0)
 
+    # Gioi han so luong con duoc phep them dua tren ton kho va gio hien tai.
     max_add = book.stock - in_cart
     
     return render_template('store/book_detail.html', book=book, in_cart=in_cart, max_add=max_add)
 
 @app.route('/cart/add/<int:book_id>', methods=['POST'])
 def add_to_cart(book_id):
+    """Them mot sach vao gio va kiem tra so luong ton kho."""
     book = Book.query.get_or_404(book_id)
     try:
         quantity = int(request.form.get('quantity', 1))
@@ -67,6 +76,7 @@ def add_to_cart(book_id):
         flash('Số lượng phải lớn hơn 0.', 'danger')
         return redirect(request.referrer or url_for('books'))
 
+    # Khoa trong session la chuoi vi du lieu session duoc luu duoi dang JSON.
     cart = session.get('cart', {})
     current_quantity = cart.get(str(book_id), 0)
 
@@ -82,13 +92,15 @@ def add_to_cart(book_id):
 
 @app.route('/cart')
 def cart():
+    """Tong hop san pham trong gio va tinh tong tien tam tinh."""
     cart_session = session.get('cart', {})
     cart_items = []
     total_amount = 0
     
+    # Xoa sach khoi gio neu sach da bi xoa khoi database.
     for book_id_str, quantity in cart_session.items():
         book = Book.query.get(int(book_id_str))
-        if book: # Chỉ hiển thị sách còn tồn tại trong DB, lấy giá mới nhất
+        if book: 
             item_total = book.price * quantity
             total_amount += item_total
             cart_items.append({
@@ -104,8 +116,9 @@ def cart():
 
 @app.route('/cart/update/<int:book_id>', methods=['POST'])
 def update_cart(book_id):
+    """Tang hoac giam mot so luong san pham trong gio."""
     book = Book.query.get_or_404(book_id)
-    action = request.form.get('action') # 'increase' hoặc 'decrease'
+    action = request.form.get('action') 
     
     cart = session.get('cart', {})
     book_id_str = str(book_id)
@@ -128,6 +141,7 @@ def update_cart(book_id):
 
 @app.route('/cart/remove/<int:book_id>', methods=['POST'])
 def remove_from_cart(book_id):
+    """Xoa mot sach khoi gio hang."""
     cart = session.get('cart', {})
     book_id_str = str(book_id)
     if book_id_str in cart:
@@ -138,21 +152,21 @@ def remove_from_cart(book_id):
 
 @app.route('/cart/clear', methods=['POST'])
 def clear_cart():
+    """Lam rong toan bo gio hang."""
     session.pop('cart', None)
     return redirect(url_for('cart'))
 
 @app.route('/checkout', methods=['GET', 'POST'])
 def checkout():
+    """Xac nhan thong tin thanh toan va tao don hang moi."""
     cart = session.get('cart', {})
     
-    # 1. Giỏ rỗng mà vào /checkout: về /cart, flash cảnh báo
     if not cart:
         flash('Giỏ hàng của bạn đang trống. Vui lòng chọn mua sách trước khi thanh toán.', 'warning')
         return redirect(url_for('cart'))
         
     form = CheckoutForm()
     
-    # Lấy thông tin chi tiết giỏ hàng để hiển thị bên phải
     cart_items = []
     subtotal = 0
     for book_id_str, quantity in cart.items():
@@ -166,26 +180,23 @@ def checkout():
                 'item_total': item_total
             })
             
-    # 2. Phí giao hàng 20.000 đ, miễn phí khi tạm tính từ 200.000 đ
+    # Mien phi van chuyen cho don tu 200.000 dong tro len.
     shipping_fee = 0 if subtotal >= 200000 else 20000
     total_amount = subtotal + shipping_fee
     
-    # 3. Xử lý khi bấm "Xác nhận đặt hàng"
     if form.validate_on_submit():
-        
-        # a. Kiểm tra lại tồn kho cho tất cả sách trong giỏ
+        # Re-check ton kho truoc khi tao don de tranh dat vuot hang hien co.
         out_of_stock_books = []
         for item in cart_items:
             if item['book'].stock < item['quantity']:
                 out_of_stock_books.append(item['book'].title)
                 
-        # Một sách không đủ hàng: không tạo đơn, quay về giỏ, báo rõ sách nào
         if out_of_stock_books:
             books_str = ', '.join(out_of_stock_books)
             flash(f'Rất tiếc, sách "{books_str}" không đủ số lượng tồn kho. Vui lòng giảm số lượng hoặc xoá khỏi giỏ hàng.', 'danger')
             return redirect(url_for('cart'))
             
-        # b. Đủ tồn kho -> Tạo Order
+        # Ghi thong tin don va thong tin giao hang vao database.
         new_order = Order(
             customer_name=form.fullname.data,
             phone=form.phone.data,
@@ -198,9 +209,10 @@ def checkout():
             status='Chờ xác nhận'
         )
         db.session.add(new_order)
-        db.session.flush() # Đẩy xuống DB tạm để lấy new_order.id
+        # Lay new_order.id truoc khi ghi cac dong san pham.
+        db.session.flush()
         
-        # c. Tạo các OrderItem, lưu đơn giá lúc đặt, trừ tồn kho
+        # Ghi tung san pham va tru so luong ton kho tuong ung.
         for item in cart_items:
             book = item['book']
             qty = item['quantity']
@@ -208,30 +220,25 @@ def checkout():
             order_item = OrderItem(
                 order_id=new_order.id,
                 book_id=book.id,
-                unit_price=book.price, # Lưu giá ngay lúc này
+                unit_price=book.price, 
                 quantity=qty
             )
             db.session.add(order_item)
             
-            # Trừ tồn kho
             book.stock -= qty
             
-        # Ghi nhận lịch sử "Chờ xác nhận"
+        # Luu lich su thay doi trang thai ban dau cua don.
         history = OrderHistory(order_id=new_order.id, status='Chờ xác nhận', timestamp=datetime.now())
         db.session.add(history)
         
-        # Lưu tất cả vào CSDL
         db.session.commit()
         
-        # d. Xoá giỏ hàng
         session.pop('cart', None)
         
         flash('Đặt hàng thành công!', 'success')
         
-        # e. Chuyển sang /orders/<id> (Đảm bảo bạn có route cho customer_order_detail)
         return redirect(url_for('customer_order_detail', id=new_order.id))
 
-    # Xử lý GET hoặc form validation fail
     return render_template('store/checkout.html', 
                            form=form, 
                            cart_items=cart_items, 
@@ -239,15 +246,16 @@ def checkout():
                            shipping_fee=shipping_fee, 
                            total_amount=total_amount)
 
-# Route hiển thị chi tiết đơn hàng cho khách (Ví dụ)
 @app.route('/orders/<int:id>')
 def customer_order_detail(id):
+    """Cho khach hang xem chi tiet mot don hang."""
     order = Order.query.get_or_404(id)
     return render_template('store/order_detail.html', order=order)
 
 
 @app.route('/admin')
 def admin_dashboard():
+    """Tong hop chi so va bieu do doanh thu cho trang quan tri."""
     total_books = db.session.query(func.count(Book.id)).scalar()
     pending_orders = db.session.query(func.count(Order.id)).filter(Order.status == 'Chờ xác nhận').scalar()
     
@@ -255,12 +263,14 @@ def admin_dashboard():
     monthly_revenue = db.session.query(func.sum(Order.total_amount))\
         .filter(Order.status == 'Hoàn tất', func.extract('month', Order.created_at) == current_month).scalar() or 0
         
+    # Canh bao cac sach sap het hang hoac da het.
     low_stock = Book.query.filter(Book.stock <= 5).all()
     recent_orders = Order.query.order_by(Order.created_at.desc()).limit(5).all()
     today = datetime.now().date()
     chart_labels = []
     chart_data = []
     
+    # Tao du lieu doanh thu trong 7 ngay gan nhat.
     for i in range(6, -1, -1):
         day = today - timedelta(days=i)
         chart_labels.append(day.strftime('%d/%m'))
@@ -282,6 +292,7 @@ def admin_dashboard():
 
 @app.route('/admin/books')
 def admin_books():
+    """Danh sach sach trong admin voi tim kiem, loc va phan trang."""
     page = request.args.get('page', 1, type=int)
     search = request.args.get('search', '')
     category_id = request.args.get('category', type=int)
@@ -309,6 +320,7 @@ def admin_books():
     
     categories = Category.query.all()
     
+    # Dung de khoa/vo hieu thao tac xoa sach da tung co trong don hang.
     books_in_orders = [item.book_id for item in OrderItem.query.with_entities(OrderItem.book_id).distinct()]
 
     return render_template('admin/books.html', pagination=pagination, categories=categories, 
@@ -317,6 +329,7 @@ def admin_books():
 @app.route('/admin/books/new', methods=['GET', 'POST'])
 @app.route('/admin/books/<int:id>/edit', methods=['GET', 'POST'])
 def admin_book_form(id=None):
+    """Tao sach moi hoac chinh sua thong tin sach hien co."""
     book = Book.query.get_or_404(id) if id else None
     form = BookForm(original_id=id, obj=book)
     form.category_id.choices = [(c.id, c.name) for c in Category.query.all()]
@@ -328,14 +341,13 @@ def admin_book_form(id=None):
             
         form.populate_obj(book)
 
-        # Xử lý upload ảnh
+        # Luu anh moi voi ten duy nhat va dong thoi xoa anh cu neu co.
         if form.image.data:
             img = form.image.data
             filename = f"{uuid.uuid4().hex}_{secure_filename(img.filename)}"
             filepath = os.path.join(app.root_path, 'static/uploads', filename)
             img.save(filepath)
             
-            # Xoá ảnh cũ nếu có
             if book.image:
                 old_path = os.path.join(app.root_path, 'static/uploads', book.image)
                 if os.path.exists(old_path):
@@ -350,6 +362,7 @@ def admin_book_form(id=None):
 
 @app.route('/admin/books/<int:id>/delete', methods=['POST'])
 def admin_delete_book(id):
+    """Xoa sach neu sach chua tung xuat hien trong don hang."""
     book = Book.query.get_or_404(id)
     
     if OrderItem.query.filter_by(book_id=id).first():
@@ -368,11 +381,13 @@ def admin_delete_book(id):
 
 @app.route('/admin/categories', methods=['GET', 'POST'])
 def admin_categories():
+    """Quan ly them, sua va xem danh sach danh muc sach."""
     edit_id = request.args.get('edit_id', type=int)
     edit_category = Category.query.get(edit_id) if edit_id else None
     form = CategoryForm(obj=edit_category)
     
     if form.validate_on_submit():
+        # Chuyen ten danh muc ve dang khong phan biet hoa thuong khi kiem tra trung.
         existing = Category.query.filter(func.lower(Category.name) == func.lower(form.name.data)).first()
         if existing and (not edit_category or existing.id != edit_category.id):
             flash('Danh mục đã tồn tại.', 'danger')
@@ -393,6 +408,7 @@ def admin_categories():
 
 @app.route('/admin/categories/<int:id>/delete', methods=['POST'])
 def admin_delete_category(id):
+    """Xoa danh muc neu khong con sach thuoc danh muc nay."""
     category = Category.query.get_or_404(id)
     if category.books:
         flash(f'Không thể xoá "{category.name}": còn {len(category.books)} sách.', 'danger')
@@ -404,19 +420,17 @@ def admin_delete_category(id):
 
 @app.route('/admin/orders')
 def admin_orders():
+    """Danh sach don hang trong admin, ho tro loc theo trang thai va tim kiem."""
     status = request.args.get('status')
     search = request.args.get('search', '')
     page = request.args.get('page', 1, type=int)
 
     query = Order.query
 
-    # Tab trạng thái
     if status:
         query = query.filter_by(status=status)
         
-    # Tìm kiếm mã đơn, tên, sđt
     if search:
-        # Xử lý tìm theo mã đơn (nếu search có dấu # hoặc là số)
         search_id = search.replace('#', '')
         if search_id.isdigit():
              query = query.filter(
@@ -434,15 +448,13 @@ def admin_orders():
                  )
              )
 
-    # Phân trang, mới nhất trước
     pagination = query.order_by(Order.created_at.desc()).paginate(page=page, per_page=10, error_out=False)
 
-    # Truy vấn group by lấy số lượng mỗi trạng thái
     status_counts_query = db.session.query(Order.status, func.count(Order.id)).group_by(Order.status).all()
     status_counts = dict(status_counts_query)
     total_orders = Order.query.count()
 
-    # Tính tổng giá trị của bộ lọc hiện tại
+    # Tong gia tri cac don trong trang ket qua hien tai.
     total_filtered_value = sum([o.total_amount for o in pagination.items])
 
     return render_template('admin/orders.html', 
@@ -455,9 +467,10 @@ def admin_orders():
 
 @app.route('/admin/orders/<int:id>', methods=['GET', 'POST'])
 def admin_order_detail(id):
+    """Xem va cap nhat trang thai mot don hang."""
     order = Order.query.get_or_404(id)
-    
-    # Lấy các tuỳ chọn trạng thái tiếp theo hợp lệ
+
+    # Chi cho phep chuyen trang thai theo luong xu ly tuan tu.
     next_statuses = []
     if order.status == 'Chờ xác nhận':
         next_statuses = ['Đang giao']
@@ -477,7 +490,7 @@ def admin_order_detail(id):
         elif action == 'cancel':
             if order.status in ['Chờ xác nhận', 'Đang giao']:
                 new_status = 'Đã huỷ'
-                # Hoàn lại tồn kho
+                # Hoan lai so luong sach da tru khi don hang duoc tao.
                 for item in order.items:
                     item.book.stock += item.quantity
             else:
@@ -486,8 +499,8 @@ def admin_order_detail(id):
 
         if new_status:
             order.status = new_status
-            
-            # Ghi lại lịch sử
+
+            # Moi thay doi trang thai duoc ghi vao lich su don hang.
             history = OrderHistory(order_id=order.id, status=new_status, timestamp=datetime.now())
             db.session.add(history)
             
@@ -499,10 +512,12 @@ def admin_order_detail(id):
     return render_template('admin/order_detail.html', order=order, next_statuses=next_statuses)
 @app.context_processor
 def inject_admin_badges():
+    """Cung cap so don cho xac nhan de hien tren thanh dieu huong admin."""
     pending_count = Order.query.filter_by(status='Chờ xác nhận').count()
     return dict(pending_count=pending_count)
 
 if __name__ == '__main__':
+    # Tao bang neu database chua ton tai truoc khi chay server.
     with app.app_context():
         db.create_all()
     app.run(debug=True)
