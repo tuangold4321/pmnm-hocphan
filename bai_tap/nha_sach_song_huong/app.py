@@ -10,11 +10,14 @@ from werkzeug.utils import secure_filename
 
 app = Flask(__name__)
 app.config['SECRET_KEY'] = 'your_secret_key'
-app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///songhuong.db'
+app.config['SQLALCHEMY_DATABASE_URI'] = 'postgresql+psycopg://postgres:12345@localhost:5432/songhuong'
 app.config['UPLOAD_FOLDER'] = 'static/uploads'
 CSRFProtect(app)
 
 db.init_app(app)
+
+with app.app_context():
+    db.create_all()
 
 def get_active_book_or_404(book_id):
     """Lay sach chua bi an khoi cua hang, hoac tra ve loi 404."""
@@ -82,7 +85,7 @@ def add_to_cart(book_id):
         flash('Số lượng phải lớn hơn 0.', 'danger')
         return redirect(request.referrer or url_for('books'))
 
-    # Khoa trong session la chuoi vi du lieu session duoc luu duoi dang JSON.
+    # Khoa trong session la chuoi vi du lieu session duoc luu duoi dang Cookie.
     cart = session.get('cart', {})
     current_quantity = cart.get(str(book_id), 0)
 
@@ -525,7 +528,4 @@ def inject_admin_badges():
     return dict(pending_count=pending_count)
 
 if __name__ == '__main__':
-    # Tao bang neu database chua ton tai truoc khi chay server.
-    with app.app_context():
-        db.create_all()
     app.run(debug=True)
